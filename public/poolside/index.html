@@ -249,6 +249,33 @@
   #btnM15{ display:none; }
   body.scene-race #btnM15{ display:flex; grid-area:push; }
   body.scene-race #btnPush{ display:none; }
+  /* ---- decluttered locked screen (2026-12-01): only the buttons for this
+     moment. Before the start: just the two starts. While swimming: SR small
+     at the top, SC as the big resting pad, a wide gap, then Turn/Finish along
+     the bottom — SC and SR were too easy to mis-hit side by side. ---- */
+  body.scene-locked .toolrow #undoBtn{ padding:6px; font-size:14px; }
+  body.scene-locked.has-test .set-strip{ display:none; }
+  body.scene-locked:not(.ps-running) #btnSR, body.scene-locked:not(.ps-running) #btnSC,
+  body.scene-locked:not(.ps-running) #btnTurn, body.scene-locked:not(.ps-running) #btnFinish{ display:none !important; }
+  body.scene-locked:not(.ps-running) .grid.row3,
+  body.scene-locked:not(.ps-running) .grid.row3.open-set{ grid-template-columns:1fr 1fr; grid-template-rows:1fr; grid-template-areas:"dive push"; gap:24px; }
+  body.scene-locked.ps-running #btnDive, body.scene-locked.ps-running #btnPush{ display:none; }
+  body.scene-locked.ps-running .grid.row3{ grid-template-columns:1fr 1fr; grid-template-rows:.65fr 1.9fr 1.3fr; grid-template-areas:"sr sr" "sc sc" "turn turn"; gap:30px 16px; }
+  body.scene-locked.ps-running .grid.row3.open-set{ grid-template-areas:"sr sr" "sc sc" "turn finish"; }
+  body.scene-race.ps-running .grid.row3{ grid-template-areas:"sr m15" "sc sc" "turn turn"; }
+  body.scene-race.ps-running .grid.row3.open-set{ grid-template-areas:"sr m15" "sc sc" "turn finish"; }
+  body.scene-race.ps-running #btnM15{ grid-area:m15; }
+  body.scene-locked.ps-running #btnSC{ font-size:clamp(30px, 9vw, 54px); }
+  body.scene-locked.ps-running #btnSR{ font-size:18px; }
+  @media (orientation:landscape){
+    body.scene-locked.ps-running .grid.row3{ grid-template-columns:.8fr 1.6fr 1.4fr; grid-template-rows:1fr 1fr; grid-template-areas:"sr sc turn" "sr sc turn"; gap:16px 30px; }
+    body.scene-locked.ps-running .grid.row3.open-set{ grid-template-areas:"sr sc turn" "sr sc finish"; }
+    body.scene-race.ps-running .grid.row3{ grid-template-areas:"sr sc turn" "m15 sc turn"; }
+    body.scene-race.ps-running .grid.row3.open-set{ grid-template-areas:"sr sc turn" "m15 sc finish"; }
+  }
+  /* test progress: one thin bar instead of a dot per rep */
+  .test-panel .t-bar{ height:5px; border-radius:3px; background:var(--line); margin-top:7px; overflow:hidden; }
+  .test-panel .t-bar i{ display:block; height:100%; background:var(--good); border-radius:3px; }
   #repsSheet{ max-width:920px; }
   #repsSheet .reps{ margin-top:6px; }
 
@@ -1440,8 +1467,8 @@ const SwimCore = (function(){
     let go = '', goCls = '';
     const openRun = isOpenRun(run);
     if (!pg.running && !pg.next){ go = (openRun ? 'All ' + pg.total + ' reps timed — the most for this test. Tap Results to save for SwimZone' : 'All ' + pg.total + ' reps timed' + (pg.extra ? ' + ' + pg.extra + ' extra' : '') + ' — keep going, or tap Results to save for SwimZone'); goCls = 'done'; }
-    else if (pg.running){ go = 'Swimming rep ' + pg.running.repNo; }
-    else if (!pg.last){ go = 'Ready — rep 1, ' + goLabel(cur.interval); }
+    else if (pg.running){ go = ''; }   // the rep line and the ticking clock already say it
+    else if (!pg.last){ go = ''; }      // ready for rep 1 — the rep line and header say it
     else {
       const lp = repPlan(pg.last.repNo) || {};
       const iv = lp.interval || {};
@@ -1456,21 +1483,26 @@ const SwimCore = (function(){
         else { go = 'Rep ' + cur.repNo + ' — ' + SwimCore.fmtClock(-left).replace(/\.\d\d$/,'') + ' past the send-off'; goCls = 'late'; }
       }
     }
-    // an open run shows a dot for each rep swum (and the next), not all 60
-    const dots = run.reps.filter(r => !r.open || pg.doneNos.has(r.repNo) || pg.notDoneNos.has(r.repNo) || (cur && r.repNo === cur.repNo)).map(r => '<span class="'+(pg.doneNos.has(r.repNo)?'done':(pg.notDoneNos.has(r.repNo)?'skip':(cur && r.repNo===cur.repNo?'next':'')))+'"></span>').join('');
-    // pool size is the one thing the orange event card showed that this
-    // panel didn't — now that the event card is hidden while a test is
-    // loaded (it only repeated what's here), this is its only home.
-    const poolLength = POOL_LEN[run.set && run.set.poolType] || 25;
+    // progress: one thin bar (the dot-per-rep row took three lines for 60 reps)
+    const pct = pg.total ? Math.min(100, Math.round(100 * pg.doneNos.size / pg.total)) : 0;
+    const bar = '<div class="t-bar"><i style="width:'+pct+'%"></i></div>';
+    // pool + send-off in the header, e.g. "4×25m on 1:30". The pool comes from
+    // the LIVE session (Session details), not the value SwimZone handed over,
+    // so correcting the pool on deck updates it here.
+    const poolLength = sessionPool() || POOL_LEN[run.set && run.set.poolType] || 25;
+    const lengths = cur && cur.distM ? Number(cur.distM) / poolLength : 0;
+    const goTxt = cur ? goLabel(cur.interval) : '';
+    const headRight = (lengths && Number.isInteger(lengths) ? lengths + '×' + poolLength + 'm' : poolLength + 'm pool') + (goTxt ? ' ' + goTxt : '');
+    const tgt = cur && cur.targetLabel && cur.targetLabel !== cur.intensity ? cur.targetLabel : '';
     panel.innerHTML =
-      '<div class="t-head"><b>'+escapeHtml(run.protocol.name)+(run.protocol.version>1?' v'+run.protocol.version:'')+'</b><span>'+poolLength+'m pool</span></div>'+
+      '<div class="t-head"><b>'+escapeHtml(run.protocol.name)+(run.protocol.version>1?' v'+run.protocol.version:'')+'</b><span>'+escapeHtml(headRight)+'</span></div>'+
       (cur ? '<div class="t-row"><div class="t-rep">Rep '+cur.repNo+(cur.open ? '' : ' of '+pg.total)+
-        '<span class="sub">'+cur.distM+' '+(PS_STROKE_NAME[cur.stroke]||cur.stroke)+(cur.intensity?' · '+escapeHtml(cur.intensity):'')+' · '+goLabel(cur.interval)+
-        (cur.targetLabel ? ' · target '+escapeHtml(cur.targetLabel) : '')+(cur.note?' · '+escapeHtml(cur.note):'')+'</span>'+
+        '<span class="sub">'+cur.distM+' '+(PS_STROKE_NAME[cur.stroke]||cur.stroke)+(cur.intensity?' · '+escapeHtml(cur.intensity):'')+
+        (tgt ? ' · target '+escapeHtml(tgt) : '')+(cur.note?' · '+escapeHtml(cur.note):'')+'</span>'+
         (cur.open ? '<span class="sub">Swim until they stop — '+pg.doneNos.size+' swum so far (up to '+pg.total+'). Tap Results when done.</span>' : '')+
         HRZONES.targetLine(cur.intensity)+'</div></div>' : '')+
-      '<div class="t-go '+goCls+'">'+go+'</div>'+
-      '<div class="t-dots">'+dots+'</div>'+
+      (go ? '<div class="t-go '+goCls+'">'+go+'</div>' : '')+
+      bar+
       ((pg.extra || pg.flushes.length || pg.over) ? '<div class="rep-meta">'+
         [pg.extra ? pg.extra+' extra rep'+(pg.extra===1?'':'s')+' beyond the test — kept' : '',
          pg.flushes.length ? pg.flushes.length+' flush'+(pg.flushes.length===1?'':'es')+' — not numbered' : '',
@@ -2173,6 +2205,8 @@ const SwimCore = (function(){
 
     // button states
     const running = d.status === 'running';
+    document.body.classList.toggle('ps-running', running);
+    document.body.classList.toggle('has-test', !!state.test);
     btnDive.className = 'tap start' + (running ? ' quiet' : '');
     btnPush.className = 'tap start' + (running ? ' quiet' : '');
     btnTurn.className = 'tap' + (!running ? ' off' : (d.next && d.next.kind==='turn' ? ' expected' : ''));
@@ -2559,13 +2593,23 @@ const SwimCore = (function(){
     if (lastRep && lastRep.finishTime && now - lastRep.finishTime < PUSH_AFTER_FINISH_MS){ showToast('Push start ignored — just finished. Tap again in a moment'); return; }
     addEvent('start', { startType:'push', scene:'race' }, btnM15);
   });
+  // A Turn/Finish within WALL_MIN_MS of the start or the last wall is a
+  // mis-tap (no one swims a length that fast) — ignored, with a toast.
+  const WALL_MIN_MS = 4000;
+  function tooSoonAfterWall(d){
+    const cur = d.current, last = cur.splits[cur.splits.length-1];
+    const wallT = last ? last.t : cur.startTime;
+    if (Date.now() - wallT < WALL_MIN_MS){ showToast('Ignored — too soon after the ' + (last ? 'wall' : 'start')); return true; }
+    return false;
+  }
   addTapListener(btnTurn, () => {
     const d = derived(); if (d.status !== 'running') return;
+    if (tooSoonAfterWall(d)) return;
     // Big buttons: one bottom button — Turn, then Finish on the last length.
     if (turnIsFinish() && d.next && d.next.kind === 'finish') addEvent('finish', null, btnTurn);
     else addEvent('turn', null, btnTurn);
   });
-  addTapListener(btnFinish, () => { if (derived().status==='running') addEvent('finish', null, btnFinish); });
+  addTapListener(btnFinish, () => { const d = derived(); if (d.status==='running' && !tooSoonAfterWall(d)) addEvent('finish', null, btnFinish); });
   addTapListener(btnSR, () => { if (derived().status==='running') addEvent('sr', null, btnSR); });
   addTapListener(btnSC, () => { if (derived().status==='running') addEvent('sc', null, btnSC); });
 
