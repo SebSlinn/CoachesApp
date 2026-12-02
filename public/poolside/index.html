@@ -2604,9 +2604,9 @@ const SwimCore = (function(){
   // accident:
   //   • a 15 m tap within M15_MIN_MS of the start or a wall is ignored (nobody
   //     reaches 15 m that fast — it's a double tap on Push start);
-  //   • Push start within PUSH_AFTER_FINISH_MS of a Finish is ignored (a late
-  //     15 m tap must not start a phantom rep). Undo clears anything else.
-  const M15_MIN_MS = 4000, PUSH_AFTER_FINISH_MS = 3000;
+  //   • (2026-12-02: the Push-start-after-Finish block was removed — an
+  //     accidental start is easy to Undo.)
+  const M15_MIN_MS = 4000;
   addPressListener(btnM15, () => {
     const d = derived(), now = Date.now();
     if (d.status === 'running'){
@@ -2616,8 +2616,6 @@ const SwimCore = (function(){
       addEvent('m15', null, btnM15);
       return;
     }
-    const lastRep = d.reps[d.reps.length-1];
-    if (lastRep && lastRep.finishTime && now - lastRep.finishTime < PUSH_AFTER_FINISH_MS){ showToast('Push start ignored — just finished. Tap again in a moment'); return; }
     addEvent('start', { startType:'push', scene:'race' }, btnM15);
   });
   // A Turn/Finish within WALL_MIN_MS of the start or the last wall is a
