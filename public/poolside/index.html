@@ -260,21 +260,29 @@
   body.scene-locked:not(.ps-running) .grid.row3,
   body.scene-locked:not(.ps-running) .grid.row3.open-set{ grid-template-columns:1fr 1fr; grid-template-rows:1fr; grid-template-areas:"dive push"; gap:24px; }
   body.scene-locked.ps-running #btnDive, body.scene-locked.ps-running #btnPush{ display:none; }
-  body.scene-locked.ps-running .grid.row3{ grid-template-columns:1fr 1fr; grid-template-rows:.65fr 1.9fr 1.3fr; grid-template-areas:"sr sr" "sc sc" "turn turn"; gap:30px 16px; }
-  body.scene-locked.ps-running .grid.row3.open-set{ grid-template-areas:"sr sr" "sc sc" "turn turn"; }
-  body.scene-race.ps-running .grid.row3{ grid-template-areas:"sr m15" "sc sc" "turn turn"; }
-  body.scene-race.ps-running .grid.row3.open-set{ grid-template-areas:"sr m15" "sc sc" "turn turn"; }
-  /* open / freeform sets: no separate Finish button any more — hold Turn to finish */
-  body.scene-locked .grid.row3.open-set #btnFinish{ display:none !important; }
+  /* While swimming (2026-12-02): SR strip on top; Finish (1/3, left) beside
+     SC (2/3, right); Turn full width underneath, the same height as SC. */
+  body.scene-locked.ps-running .grid.row3,
+  body.scene-locked.ps-running .grid.row3.open-set{ grid-template-columns:repeat(6, 1fr); grid-template-rows:.5fr 1fr 1fr;
+    grid-template-areas:"sr sr sr sr sr sr" "fin fin sc sc sc sc" "turn turn turn turn turn turn"; gap:26px 18px; }
+  body.scene-race.ps-running .grid.row3,
+  body.scene-race.ps-running .grid.row3.open-set{ grid-template-areas:"sr sr sr m15 m15 m15" "fin fin sc sc sc sc" "turn turn turn turn turn turn"; }
+  body.scene-locked.ps-running #btnFinish{ display:flex !important; grid-area:fin; }
   body.scene-race.ps-running #btnM15{ grid-area:m15; }
   body.scene-locked.ps-running #btnSC{ font-size:clamp(30px, 9vw, 54px); }
   body.scene-locked.ps-running #btnSR{ font-size:18px; }
+  body.scene-locked.ps-running #btnFinish{ font-size:clamp(20px, 5.5vw, 34px); }
   @media (orientation:landscape){
-    body.scene-locked.ps-running .grid.row3{ grid-template-columns:.8fr 1.6fr 1.4fr; grid-template-rows:1fr 1fr; grid-template-areas:"sr sc turn" "sr sc turn"; gap:16px 30px; }
-    body.scene-locked.ps-running .grid.row3.open-set{ grid-template-areas:"sr sc turn" "sr sc turn"; }
-    body.scene-race.ps-running .grid.row3{ grid-template-areas:"sr sc turn" "m15 sc turn"; }
-    body.scene-race.ps-running .grid.row3.open-set{ grid-template-areas:"sr sc turn" "m15 sc turn"; }
+    body.scene-locked.ps-running .grid.row3,
+    body.scene-locked.ps-running .grid.row3.open-set{ grid-template-columns:.8fr 1fr 2fr 2fr; grid-template-rows:1fr; grid-template-areas:"sr fin sc turn"; gap:18px 24px; }
+    body.scene-race.ps-running .grid.row3,
+    body.scene-race.ps-running .grid.row3.open-set{ grid-template-rows:1fr 1fr; grid-template-areas:"sr fin sc turn" "m15 fin sc turn"; }
   }
+  /* The whole button responds, corners included, plus a few px into the gap
+     — a hard, skidding thumb near the edge still counts. No shrink on press. */
+  body.scene-locked button.tap{ position:relative; touch-action:none; }
+  body.scene-locked button.tap::before{ content:''; position:absolute; inset:-7px; }
+  body.scene-locked button.tap:active{ transform:none; }
   /* test progress: one thin bar instead of a dot per rep */
   .test-panel .t-bar{ height:5px; border-radius:3px; background:var(--line); margin-top:7px; overflow:hidden; }
   .test-panel .t-bar i{ display:block; height:100%; background:var(--good); border-radius:3px; }
@@ -2570,8 +2578,22 @@ const SwimCore = (function(){
     // whenever the coach wants to fill them in.
   }
 
-  addTapListener(btnDive, () => addEvent('start', poolScene === 'race' ? { startType:'dive', scene:'race' } : { startType:'dive' }, btnDive));
-  addTapListener(btnPush, () => addEvent('start', { startType:'push' }, btnPush));
+  // Big buttons / Race (2026-12-02): timing buttons fire the moment the
+  // thumb lands (pointerdown), with no slide check — a hard landing that
+  // skids used to be cancelled as a "move", and timing on lift was late. The
+  // General screen scrolls, so there a tap still fires on lift and a slide
+  // still cancels it (so scrolling over a button doesn't press it).
+  function addPressListener(el, fn){
+    el.addEventListener('pointerdown', (e) => {
+      if (!isLocked() || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault(); fn(e);
+    });
+    el.addEventListener('touchstart', (e) => { if (isLocked() && e.cancelable) e.preventDefault(); }, { passive:false });
+    el.addEventListener('contextmenu', (e) => { if (isLocked()) e.preventDefault(); });
+    addTapListener(el, (e) => { if (!isLocked()) fn(e); });
+  }
+  addPressListener(btnDive, () => addEvent('start', poolScene === 'race' ? { startType:'dive', scene:'race' } : { startType:'dive' }, btnDive));
+  addPressListener(btnPush, () => addEvent('start', { startType:'push' }, btnPush));
   const btnM15 = $('btnM15');
   // Race (2026-11-25): one button, two jobs. While no rep is running it is
   // Push start (the button that replaced Start Push); once the swim is going it
@@ -2582,7 +2604,7 @@ const SwimCore = (function(){
   //   • Push start within PUSH_AFTER_FINISH_MS of a Finish is ignored (a late
   //     15 m tap must not start a phantom rep). Undo clears anything else.
   const M15_MIN_MS = 4000, PUSH_AFTER_FINISH_MS = 3000;
-  addTapListener(btnM15, () => {
+  addPressListener(btnM15, () => {
     const d = derived(), now = Date.now();
     if (d.status === 'running'){
       const cur = d.current, last = cur.splits[cur.splits.length-1];
@@ -2601,50 +2623,19 @@ const SwimCore = (function(){
   function tooSoonAfterWall(d){
     const cur = d.current, last = cur.splits[cur.splits.length-1];
     const wallT = last ? last.t : cur.startTime;
-    if (Date.now() - wallT < WALL_MIN_MS){ showToast('Ignored — too soon after the ' + (last ? 'wall' : 'start') + '. Hold Turn or the clock to finish'); return true; }
+    if (Date.now() - wallT < WALL_MIN_MS){ showToast('Ignored — too soon after the ' + (last ? 'wall' : 'start')); return true; }
     return false;
   }
-  addTapListener(btnTurn, () => {
+  addPressListener(btnTurn, () => {
     const d = derived(); if (d.status !== 'running') return;
     if (tooSoonAfterWall(d)) return;
     // Big buttons: one bottom button — Turn, then Finish on the last length.
     if (turnIsFinish() && d.next && d.next.kind === 'finish') addEvent('finish', null, btnTurn);
     else addEvent('turn', null, btnTurn);
   });
-  // Finish whenever you say so (2026-12-01): press and HOLD Turn, or the
-  // clock, to finish the rep wherever the plan thinks the swimmer is up to —
-  // e.g. stopped early, or a set that doesn't match. The finish is timed at
-  // the moment the finger went down, not when the hold completes. A plain
-  // tap still does its normal job.
-  const HOLD_FINISH_MS = 700;
-  function addHoldFinish(el){
-    let timer = null, pressAt = 0, x0 = 0, y0 = 0, held = false;
-    const cancel = () => { clearTimeout(timer); timer = null; };
-    el.addEventListener('pointerdown', (e) => {
-      held = false; pressAt = Date.now(); x0 = e.clientX; y0 = e.clientY; cancel();
-      if (derived().status !== 'running') return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (derived().status !== 'running') return;
-        held = true;
-        vibrate([60,40,60]);
-        addEvent('finish', { held:true }, el.tagName === 'BUTTON' ? el : null, pressAt);
-        showToast('Finished (held)');
-      }, HOLD_FINISH_MS);
-    });
-    el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX-x0, e.clientY-y0) > TAP_MOVE_THRESHOLD_PX) cancel(); });
-    ['pointerup','pointercancel','pointerleave'].forEach(t => el.addEventListener(t, cancel));
-    // swallow the tap that ends a hold, so it isn't also a Turn / new start
-    const swallow = (e) => { if (held){ e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') held = false; } };
-    el.addEventListener('touchend', (e) => { if (held){ swallow(e); setTimeout(() => { held = false; }, 600); } }, { capture:true, passive:false });
-    el.addEventListener('click', swallow, true);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-  addHoldFinish(btnTurn);
-  addHoldFinish(document.querySelector('.clock-wrap'));
-  addTapListener(btnFinish, () => { const d = derived(); if (d.status==='running' && !tooSoonAfterWall(d)) addEvent('finish', null, btnFinish); });
-  addTapListener(btnSR, () => { if (derived().status==='running') addEvent('sr', null, btnSR); });
-  addTapListener(btnSC, () => { if (derived().status==='running') addEvent('sc', null, btnSC); });
+  addPressListener(btnFinish, () => { const d = derived(); if (d.status==='running' && !tooSoonAfterWall(d)) addEvent('finish', null, btnFinish); });
+  addPressListener(btnSR, () => { if (derived().status==='running') addEvent('sr', null, btnSR); });
+  addPressListener(btnSC, () => { if (derived().status==='running') addEvent('sc', null, btnSC); });
 
   /* ---- keyboard shortcuts (laptop / tablet with a keyboard). Ignored while
      typing in a field; Esc closes the open sheet. Same paths as the buttons. ---- */
@@ -3625,7 +3616,7 @@ const SwimCore = (function(){
       btnTurn.innerHTML = 'Finish<span class="small">' + escapeHtml(to) + '</span>';
       btnTurn.className = 'tap expected';
     } else {
-      btnTurn.innerHTML = 'Turn' + (running ? '<span class="small">' + (to ? escapeHtml(to) + ' · ' : '') + 'hold = finish</span>' : '');
+      btnTurn.innerHTML = 'Turn' + (running && to ? '<span class="small">' + escapeHtml(to) + '</span>' : '');
     }
   }
   function applyScene(){
