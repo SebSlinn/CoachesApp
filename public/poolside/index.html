@@ -280,9 +280,13 @@
   }
   /* The whole button responds, corners included, plus a few px into the gap
      — a hard, skidding thumb near the edge still counts. No shrink on press. */
-  body.scene-locked button.tap{ position:relative; touch-action:none; }
-  body.scene-locked button.tap::before{ content:''; position:absolute; inset:-7px; }
-  body.scene-locked button.tap:active{ transform:none; }
+  button.tap{ position:relative; touch-action:none; }
+  button.tap::before{ content:''; position:absolute; inset:-6px; }
+  button.tap:active{ transform:none; }
+  /* Reps live behind the menu on every screen (2026-12-02): the main
+     screen is just header, clock and buttons, so nothing scrolls under a
+     thumb and the buttons can fire on touch. Menu → Reps this session. */
+  #app > .reps{ display:none; }
   /* test progress: one thin bar instead of a dot per rep */
   .test-panel .t-bar{ height:5px; border-radius:3px; background:var(--line); margin-top:7px; overflow:hidden; }
   .test-panel .t-bar i{ display:block; height:100%; background:var(--good); border-radius:3px; }
@@ -2578,19 +2582,18 @@ const SwimCore = (function(){
     // whenever the coach wants to fill them in.
   }
 
-  // Big buttons / Race (2026-12-02): timing buttons fire the moment the
-  // thumb lands (pointerdown), with no slide check — a hard landing that
-  // skids used to be cancelled as a "move", and timing on lift was late. The
-  // General screen scrolls, so there a tap still fires on lift and a slide
-  // still cancels it (so scrolling over a button doesn't press it).
+  // Timing buttons (2026-12-02) fire the moment the thumb lands
+  // (pointerdown), on every screen, with no slide check. A hard landing that
+  // skidded used to be cancelled as a "move" or turned into a page scroll;
+  // timing on lift was also late. The buttons don't scroll the page
+  // (touch-action:none) — scroll by dragging anywhere else.
   function addPressListener(el, fn){
     el.addEventListener('pointerdown', (e) => {
-      if (!isLocked() || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault(); fn(e);
     });
-    el.addEventListener('touchstart', (e) => { if (isLocked() && e.cancelable) e.preventDefault(); }, { passive:false });
-    el.addEventListener('contextmenu', (e) => { if (isLocked()) e.preventDefault(); });
-    addTapListener(el, (e) => { if (!isLocked()) fn(e); });
+    el.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive:false });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   addPressListener(btnDive, () => addEvent('start', poolScene === 'race' ? { startType:'dive', scene:'race' } : { startType:'dive' }, btnDive));
   addPressListener(btnPush, () => addEvent('start', { startType:'push' }, btnPush));
@@ -3623,7 +3626,7 @@ const SwimCore = (function(){
     document.body.classList.toggle('scene-locked', isLocked());
     document.body.classList.toggle('scene-race', poolScene === 'race');
     [...$('sceneChips').children].forEach(b => b.classList.toggle('on', b.dataset.scene === poolScene));
-    $('repsMenuBtn').hidden = !isLocked();
+    $('repsMenuBtn').hidden = false;   // reps are behind the menu on every screen
     window.scrollTo(0, 0);
     render();
   }
