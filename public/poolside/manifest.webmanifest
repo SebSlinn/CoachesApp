@@ -5,6 +5,7 @@
   "description": "Poolside stopwatch for SwimZone: splits, stroke rate, stroke count, heart rate and test sets.",
   "start_url": "/poolside/",
   "scope": "/poolside/",
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone", "minimal-ui"],
   "orientation": "any",

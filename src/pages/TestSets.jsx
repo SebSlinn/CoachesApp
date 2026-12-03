@@ -26,6 +26,7 @@ import { useZoneScheme } from '../context/ZoneSchemeContext.jsx';
 import { hrRollup, HR_MIN_COVERAGE } from '../hr/hrMetrics';
 import { recordsHref } from '../records/athleteLink.js';
 import { buildRunView } from '../records/testReport.js';
+import { storage, KEYS } from '../lib/storage.js';
 
 const STROKE_NAME = { FS: 'Free', BK: 'Back', BR: 'Breast', Fly: 'Fly', IM: 'IM', Kick: 'Kick' };
 const MEASURE_LABEL = { time: 'time', splits: 'splits', sc: 'strokes', sr: 'rate', hr: 'HR', rpe: 'RPE', lactate: 'lactate' };
@@ -240,6 +241,9 @@ export default function TestSets() {
       const mPool = mProf?.data?.usualPool;
       if (mPool && mHandoff.set) mHandoff.set = { ...mHandoff.set, poolType: mPool };
       const mUrl = pPage + '#run=' + (await encodeHandoff(mHandoff));
+      // The installed Poolside app may never see this link (Android opens it in a Chrome tab;
+      // an app already open is just brought forward), so leave it on the device too.
+      if (pPage === '/poolside/') storage.setRaw(KEYS.POOLSIDE_INCOMING, JSON.stringify({ id: mHandoff.sessionId, url: mUrl, at: Date.now() }));
       if (mWin) mWin.location.href = mUrl; else window.location.assign(mUrl);
     } catch (e) {
       if (mWin) mWin.close();

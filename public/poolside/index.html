@@ -1311,17 +1311,18 @@ const SwimCore = (function(){
   // "Time in Poolside"). Read it now, before anything rewrites the URL; it is
   // decoded (async) and applied once the page is wired up — see the end.
   const RUN_HASH = (location.hash.match(/[#&]run=([^&]+)/) || [])[1] || null;
+  const START_HREF = location.pathname + location.search + location.hash;   // the link this window opened with
 
   // Athlete handoff from SwimZone Athlete Setup: ?aid=<athlete_user_id>&name=&se=
   // The id is the identity every export is stamped with, so results can be saved
   // straight back to the right athlete. Opening Poolside for a DIFFERENT athlete
   // while a session with taps is already in progress starts a fresh session, so
   // one athlete's reps never get relabelled as another's.
-  (function applyAthleteHandoff(){
+  // Returns true when the params named an athlete (and the session was updated).
+  function applyAthleteParams(params){
     try {
-      const params = new URLSearchParams(location.search);
       const aid = params.get('aid'), name = params.get('name'), se = params.get('se');
-      if (!aid && !name) return;
+      if (!aid && !name) return false;
       const incoming = { szAthleteId: aid || '', seNumber: se || '', athlete: name || '' };
       // optional (2026-10-14): &mhr=<max HR>&mhre=1 (estimated)&zs=<scheme id> → HR zone colours
       const mhr = Number(params.get('mhr'));
@@ -1341,10 +1342,13 @@ const SwimCore = (function(){
         if (x.event && !x.events.length) x.event = { ...x.event, poolLength: incoming.poolLength };
       });
       saveState();
-      // clean the query out of the URL so a refresh doesn't re-apply it
-      try { history.replaceState({}, '', location.pathname); } catch(e){}
-    } catch(e){}
-  })();
+      return true;
+    } catch(e){ return false; }
+  }
+  if (applyAthleteParams(new URLSearchParams(location.search))){
+    // clean the query out of the URL so a refresh doesn't re-apply it
+    try { history.replaceState({}, '', location.pathname); } catch(e){}
+  }
 
   /* ============================================================
      TEST SET MODE — a SwimZone test (swimzone.testrun/1) handed over
@@ -3745,6 +3749,62 @@ const SwimCore = (function(){
   if (RUN_HASH){
     try { history.replaceState({}, '', location.pathname + location.search); } catch(e){}
     decodeRun(RUN_HASH).then(applyRun).catch(() => showToast('That test link could not be read — open it again from SwimZone'));
+  }
+
+  /* ---- Hand-offs to the INSTALLED app (2026-12-03). SwimZone opens Poolside with
+     the athlete / test in the link, but the installed app often never sees that
+     link: on Android it opens in a Chrome tab, and an app that's already open is
+     just brought to the front. So SwimZone also leaves the hand-off on the device
+     (same site → same storage) as 'poolside-incoming' = { id, url, at }, and any
+     Poolside window picks it up when it's shown. A window that opened WITH the
+     link has it already; it leaves the note for the installed app. Notes older
+     than 15 minutes are ignored. ---- */
+  const INCOMING_KEY = 'poolside-incoming';
+  const INCOMING_MAX_AGE_MS = 15 * 60 * 1000;
+  const seenIncoming = new Set();
+  function readIncoming(){
+    try {
+      const x = JSON.parse(localStorage.getItem(INCOMING_KEY));
+      return x && x.id && x.url && (Date.now() - Number(x.at)) < INCOMING_MAX_AGE_MS ? x : null;
+    } catch(e){ return null; }
+  }
+  function applyIncomingUrl(href){
+    let u; try { u = new URL(href, location.href); } catch(e){ return; }
+    const athlete = applyAthleteParams(u.searchParams);
+    const run = (u.hash.match(/[#&]run=([^&]+)/) || [])[1];
+    if (run) decodeRun(run).then(applyRun).catch(() => showToast('That test link could not be read — open it again from SwimZone'));
+    else if (athlete){ render(); showToast('Ready for ' + (state.session.athlete || 'the athlete')); }
+  }
+  function checkIncoming(){
+    const x = readIncoming();
+    if (!x || seenIncoming.has(x.id)) return;
+    seenIncoming.add(x.id);
+    try { localStorage.removeItem(INCOMING_KEY); } catch(e){}
+    applyIncomingUrl(x.url);
+  }
+  // This window opened with the link itself → it already has this hand-off.
+  (function(){ const x = readIncoming(); if (x && x.url === START_HREF) seenIncoming.add(x.id); })();
+  checkIncoming();   // e.g. the installed app started from the home screen after "Time in Poolside"
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkIncoming(); });
+  window.addEventListener('focus', checkIncoming);
+  window.addEventListener('storage', (e) => { if (e.key === INCOMING_KEY) checkIncoming(); });
+  // An open window sent a new link (installed app reused, or a hash-only change).
+  window.addEventListener('hashchange', () => {
+    if (!/[#&]run=/.test(location.hash)) return;
+    const href = location.pathname + location.search + location.hash;
+    const x = readIncoming(); if (x && x.url === href) seenIncoming.add(x.id);
+    try { history.replaceState({}, '', location.pathname); } catch(e){}
+    applyIncomingUrl(href);
+  });
+  if ('launchQueue' in window && window.launchQueue && window.launchQueue.setConsumer){
+    window.launchQueue.setConsumer((params) => {
+      if (!params || !params.targetURL) return;
+      let u; try { u = new URL(params.targetURL); } catch(e){ return; }
+      const href = u.pathname + u.search + u.hash;
+      if (href === START_HREF || (!u.search && !u.hash)) return;   // the launch we already handled at start-up
+      const x = readIncoming(); if (x && x.url === href) seenIncoming.add(x.id);
+      applyIncomingUrl(href);
+    });
   }
 })();
 </script>

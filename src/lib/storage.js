@@ -16,6 +16,7 @@ export const KEYS = {
   ZONE_SCHEME_PENDING:'swimzone-zone-scheme-pending', // a scheme change not yet saved to the account — 2026-10-23
   ZONE_SCHEME_OWNER:'swimzone-zone-scheme-owner', // whose account the device copy belongs to — 2026-10-23
   THEME:            'swimzone-theme',         // light / dark / system on this device (styles/theme.js) — 2026-11-17
+  POOLSIDE_INCOMING:'poolside-incoming',     // hand-off note the installed Poolside app picks up (public/poolside/index.html) — 2026-12-03
   ADVANCED:         'swimzone-advanced',      // My account → Advanced options: coach tools on the Desktop — 2026-12-03
   REGISTERS_OFFLINE:'swimzone-registers-offline', // registers: group lists, sheets and queued taps for no-signal use — 2026-10-22
 };

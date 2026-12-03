@@ -24,6 +24,7 @@ import { useZoneScheme } from '../context/ZoneSchemeContext.jsx';
 import { getAthleteBests, ingestPoolsideExport, ingestPoolsideSetResult, persistAthleteTimes, importOfficialRecords } from '../services/results.js';
 import { parsePaste } from '../athlete/swimmingResults.js';
 import { useAdvancedOptions } from '../hooks/useAdvancedOptions.js';
+import { storage, KEYS } from '../lib/storage.js';
 
 // Records store the stroke as a code (FS/BK/BR/Fly/IM); the setup grid keys
 // times as `${dist}_${code}` with a full stroke name — same codes, so mapping
@@ -388,7 +389,10 @@ export default function AthleteSetup() {
     if (zoneScheme?.builtIn) mParams.set('zs', zoneScheme.id);   // always: Poolside's default may differ
     // The athlete's usual pool → Poolside starts with the right length (25 / 50).
     if (usualPool) mParams.set('pool', usualPool === '50LC' ? '50' : '25');
-    window.open('/poolside/?' + mParams.toString(), '_blank');
+    const mUrl = '/poolside/?' + mParams.toString();
+    // Also left on the device for the installed Poolside app, which may never see this link.
+    storage.setRaw(KEYS.POOLSIDE_INCOMING, JSON.stringify({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), url: mUrl, at: Date.now() }));
+    window.open(mUrl, '_blank');
   }
 
   // Import a Poolside export (paste its JSON) and save the swims to the athlete.
