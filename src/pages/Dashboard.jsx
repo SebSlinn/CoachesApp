@@ -9,11 +9,13 @@ import { canSponsor as fetchCanSponsor } from '../services/sponsorship'
 import { isSignupOpen, addMyChild } from '../services/signup'
 import { GROUP_TYPE_LABEL, groupsFromMemberships, statusText } from '../services/groupLabels'
 import { S, Badge, Message, useAction } from '../components/AccountsUi'
+import { useAdvancedOptions } from '../hooks/useAdvancedOptions'
 
 export default function Dashboard() {
   const { user, profile, memberships, refreshMemberships, can } = useAuth()
   const navigate = useNavigate()
   const groups = useMemo(() => groupsFromMemberships(memberships), [memberships])
+  const [advanced] = useAdvancedOptions()   // coach tools: My account → Advanced options
 
   // Athletes I can load: myself, my children (guardian), and members of my groups
   // whose results I can read (or, as a Poolside Assistant, only add to).
@@ -62,16 +64,21 @@ export default function Dashboard() {
 
       {(signupOpen || canSponsor) && status && !status.is_junior && <AddMyChild hasDob={!!status.has_date_of_birth} onDone={load} />}
 
-      {/* Navigation cards */}
+      {/* Navigation cards — the everyday ones; coach tools appear with Advanced options (My account) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
-        <DashCard title="Training Classifier" desc="Build and analyse training sets" onClick={() => navigate('/classifier')} />
-        <DashCard title="Athlete Setup" desc="Manage athlete profiles and times" onClick={() => navigate('/athlete-setup')} />
-        <DashCard title="Set Builder" desc="Create and edit training sessions" onClick={() => navigate('/set-builder')} />
-        <DashCard title="Groups" desc="Your clubs, squads and sharing groups" onClick={() => navigate('/groups')} />
+        <DashCard title="Athlete Setup" desc="Details, swimming results and test sets" onClick={() => navigate('/athlete-setup')} />
         <DashCard title="Training log" desc="Your sessions, notes and check-in code" onClick={() => navigate('/my-training')} />
         {(can('take_register') || can('staff')) && <DashCard title="Registers" desc="Tick swimmers in and sign them out" onClick={() => navigate('/registers')} />}
         {canSponsor && <DashCard title="Sponsorship" desc="Bring new people into SwimZone" onClick={() => navigate('/sponsorship')} />}
+        {advanced && <DashCard title="Training Classifier" desc="Build and analyse training sets" onClick={() => navigate('/classifier')} />}
+        {advanced && <DashCard title="Set Builder" desc="Create and edit training sessions" onClick={() => navigate('/set-builder')} />}
+        {advanced && <DashCard title="Groups" desc="Your clubs, squads and sharing groups" onClick={() => navigate('/groups')} />}
       </div>
+      {!advanced && (
+        <p style={{ color: '#999', fontSize: 12, marginTop: 10 }}>
+          Coaching tools (Training Classifier, Set Builder) are in <a href="/account" onClick={(e) => { e.preventDefault(); navigate('/account') }}>My account → Advanced options</a>.
+        </p>
+      )}
 
       {/* My Athletes — load one into the coaching tools with a click */}
       <div style={{ marginTop: 32 }}>

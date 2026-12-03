@@ -9,12 +9,13 @@ const UNAVAILABLE = { data: null, error: { message: 'Supabase is not configured'
 
 const COLUMNS = 'athlete_user_id, athlete_type, phv_status, derived_profile, se_number, club, updated_by, updated_at';
 
-// Max HR columns (20261014120000_athlete_max_hr.sql). Until that migration has
-// run they don't exist: reads retry without them and saves drop them, so the
-// rest of the profile keeps working (same pattern as started_at in results).
-const HR_COLUMNS = COLUMNS + ', max_hr, max_hr_source, max_hr_on';
-const HR_FIELDS = ['maxHr', 'maxHrSource', 'maxHrOn'];
-const missingHrCol = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /max_hr/.test(`${e.message || ''} ${e.details || ''}`));
+// Optional columns: max HR (20261014120000_athlete_max_hr.sql) and usual pool
+// (20261203120000_public_library_usual_pool.sql). Until those migrations have run
+// they don't exist: reads retry without them and saves drop them, so the rest of
+// the profile keeps working (same pattern as started_at in results).
+const HR_COLUMNS = COLUMNS + ', max_hr, max_hr_source, max_hr_on, usual_pool';
+const HR_FIELDS = ['maxHr', 'maxHrSource', 'maxHrOn', 'usualPool'];
+const missingHrCol = (e) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /max_hr|usual_pool/.test(`${e.message || ''} ${e.details || ''}`));
 
 const FIELD_TO_COLUMN = {
   athleteType: 'athlete_type',
@@ -25,6 +26,7 @@ const FIELD_TO_COLUMN = {
   maxHr: 'max_hr',
   maxHrSource: 'max_hr_source',
   maxHrOn: 'max_hr_on',
+  usualPool: 'usual_pool',
 };
 
 function toRow(pAthleteId, p) {
@@ -47,6 +49,7 @@ function fromRow(row) {
     maxHr: row.max_hr ?? null,
     maxHrSource: row.max_hr_source ?? null,
     maxHrOn: row.max_hr_on ?? null,
+    usualPool: row.usual_pool ?? null,
     updatedBy: row.updated_by,
     updatedAt: row.updated_at,
   };
@@ -78,7 +81,7 @@ export class SupabaseAthleteProfileRepository extends IAthleteProfileRepository 
       ({ data, error } = await run(toRow(pAthleteId, mWithoutHr), COLUMNS));
       if (!error && HR_FIELDS.some((k) => pProfile[k] != null)) {
         return { data: fromRow(data), error: null,
-                 warning: 'Max HR not saved: the database needs the 20261014120000_athlete_max_hr migration.' };
+                 warning: 'Max HR / usual pool not saved: the database needs the 20261014120000_athlete_max_hr and 20261203120000_public_library_usual_pool migrations.' };
       }
     }
     return { data: fromRow(data), error };

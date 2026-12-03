@@ -72,6 +72,12 @@ export async function saveAthleteProfile(pAthleteId, pFields) {
     seNumber:       pFields.seNumber || null,
     club:           pFields.club || null,
   };
+  // Usual pool only when the caller says so: '25SC' | '50LC' | '25Y', or null to clear.
+  if ('usualPool' in pFields) {
+    if (pFields.usualPool != null && !['25SC', '50LC', '25Y'].includes(pFields.usualPool))
+      return { data: null, error: { message: 'Unknown pool: ' + pFields.usualPool } };
+    mProfile.usualPool = pFields.usualPool || null;
+  }
   // Max HR only when the caller says so ('maxHr' key present): null clears it.
   if ('maxHr' in pFields) {
     if (pFields.maxHr != null && !isValidMaxHr(pFields.maxHr))
@@ -282,6 +288,7 @@ export function buildAthleteObject(pFields) {
     maxHr:          pFields.maxHr ?? null,
     maxHrSource:    pFields.maxHrSource || 'none',
     maxHrEstimated: !!pFields.maxHrEstimated,
+    usualPool:      pFields.usualPool || null,   // '25SC' | '50LC' | '25Y' — Poolside opens with it
   };
 }
 

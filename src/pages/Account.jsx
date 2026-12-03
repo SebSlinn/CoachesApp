@@ -11,6 +11,7 @@ import { getProfile, updateProfile, getAccountStatus, getMyDateOfBirth, setMyDat
 import { setPassword } from '../services/auth';
 import ZoneSchemePicker from '../components/ZoneSchemePicker.jsx';
 import ThemePicker from '../components/ThemePicker.jsx';
+import { useAdvancedOptions } from '../hooks/useAdvancedOptions.js';
 import { getMyQualifications, addQualification, removeQualification, errorText } from '../services/groups';
 
 export default function Account() {
@@ -22,6 +23,7 @@ export default function Account() {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
+  const [advanced, setAdvanced] = useAdvancedOptions();
 
   useEffect(() => {
     if (!user) return;
@@ -85,13 +87,24 @@ export default function Account() {
 
           <Qualifications userId={user.id} label={label} help={help} input={input} />
 
-          <label style={label}>Zone colours</label>
-          <ZoneSchemePicker />
-          <p style={help}>How zones are coloured on the Classifier and Set Builder. Changes take effect straight away and follow you to any device you sign in on. Your sets and results are not changed.</p>
-
           <label style={label}>Light or dark screens</label>
           <ThemePicker />
           <p style={help}>"Match this device" follows your phone or computer's own light/dark setting. Saved on this device only. Screens are being moved over one at a time; the Classifier follows it now.</p>
+
+          <label style={label}>Advanced options</label>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14, cursor: 'pointer' }}>
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} style={{ marginTop: 3 }} />
+            <span>Show the coaching tools — Training Classifier, Set Builder and Groups — on the Desktop</span>
+          </label>
+          <p style={help}>Most swimmers and parents don't need these. Saved on this device only.</p>
+
+          {advanced && (
+            <>
+              <label style={label}>Zone colours</label>
+              <ZoneSchemePicker />
+              <p style={help}>How zones are coloured on the Classifier and Set Builder. Changes take effect straight away and follow you to any device you sign in on. Your sets and results are not changed.</p>
+            </>
+          )}
         </>
       )}
     </div>

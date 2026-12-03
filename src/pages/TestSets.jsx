@@ -21,7 +21,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { listProtocols, prescribeForAthletes, getTestHistory } from '../services/protocols';
 import { ingestPoolsideSetResult } from '../services/results';
 import { prescribeGroup, buildHandoff, encodeHandoff, paramValueLabel, editableRepLines, REPS_PARAM, MAX_EDIT_REPS, ladderLabel } from '../session/protocolFormat';
-import { resolveAthleteMaxHr } from '../services/athleteService.js';
+import { resolveAthleteMaxHr, loadAthleteProfile } from '../services/athleteService.js';
 import { useZoneScheme } from '../context/ZoneSchemeContext.jsx';
 import { hrRollup, HR_MIN_COVERAGE } from '../hr/hrMetrics';
 import { recordsHref } from '../records/athleteLink.js';
@@ -228,11 +228,17 @@ export default function TestSets() {
     try {
       // The swimmer's max HR (saved → Max HR test → 220 − age) and the coach's zone
       // colours travel with the set, so Poolside can colour heart rate by zone.
-      const mHr = await resolveAthleteMaxHr(pAthleteId).catch(() => null);
+      const [mHr, mProf] = await Promise.all([
+        resolveAthleteMaxHr(pAthleteId).catch(() => null),
+        loadAthleteProfile(pAthleteId).catch(() => null),
+      ]);
       const mHandoff = buildHandoff(prescription, pAthleteId, {
         hr: mHr && mHr.maxHr ? { maxHr: mHr.maxHr, source: mHr.source, estimated: mHr.estimated } : null,
         zoneScheme: zoneScheme.builtIn ? { id: zoneScheme.id } : zoneScheme,
       });
+      // The swimmer's usual pool (Athlete Setup) → Poolside times in the right pool length.
+      const mPool = mProf?.data?.usualPool;
+      if (mPool && mHandoff.set) mHandoff.set = { ...mHandoff.set, poolType: mPool };
       const mUrl = pPage + '#run=' + (await encodeHandoff(mHandoff));
       if (mWin) mWin.location.href = mUrl; else window.location.assign(mUrl);
     } catch (e) {

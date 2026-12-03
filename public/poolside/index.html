@@ -336,6 +336,12 @@
   }
   .chipset button.on{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
   .sheet .actions{ display:flex; gap:10px; margin-top:18px; }
+  /* Get a set — the SwimZone test library */
+  .lib-list{ display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow:auto; }
+  .lib-list button{ text-align:left; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); border-radius:12px; padding:11px 13px; font-family:inherit; cursor:pointer; }
+  .lib-list button b{ display:block; font-size:15px; }
+  .lib-list button span{ display:block; font-size:12.5px; color:var(--muted); margin-top:3px; line-height:1.35; }
+  .lib-status{ font-size:13px; color:var(--muted); margin:0 0 10px; line-height:1.45; }
   .sheet .actions button{ flex:1; border:none; border-radius:12px; padding:13px; font-family:inherit; font-weight:800; font-size:14px; cursor:pointer; }
   .sheet .actions .primary{ background:var(--accent); color:var(--accent-ink); }
   .sheet .actions .ghost{ background:var(--surface-2); color:var(--ink); }
@@ -467,6 +473,7 @@
       </div>
     </div>
     <button id="repsMenuBtn" type="button" role="menuitem" hidden><span class="ic">&#9636;</span>Reps this session</button>
+    <button id="getSetBtn" type="button" role="menuitem"><span class="ic">&#9733;</span>Get a set</button>
     <hr>
     <button class="primary-item" id="exportBtn" type="button" role="menuitem"><span class="ic">&#9776;</span>Results</button>
     <button id="settingsBtn" type="button" role="menuitem"><span class="ic">&#9881;</span>Session details</button>
@@ -603,6 +610,19 @@
     <div class="actions">
       <button class="ghost" id="settingsCancel" type="button">Close</button>
       <button class="primary" id="settingsSave" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ Get a set: standard tests from the SwimZone library ============ -->
+<div class="overlay" id="getSetOverlay" hidden>
+  <div class="sheet">
+    <h3>Get a set</h3>
+    <p class="lib-status">Standard test sets from SwimZone. Pick one and Poolside walks you through it rep by rep, in the pool length set in Session details.</p>
+    <p class="lib-status" id="getSetStatus"></p>
+    <div class="lib-list" id="getSetList"></div>
+    <div class="actions">
+      <button class="ghost" id="getSetClose" type="button">Close</button>
     </div>
   </div>
 </div>
@@ -1306,13 +1326,20 @@ const SwimCore = (function(){
       // optional (2026-10-14): &mhr=<max HR>&mhre=1 (estimated)&zs=<scheme id> → HR zone colours
       const mhr = Number(params.get('mhr'));
       if (mhr >= 120 && mhr <= 240) incoming.hrProfile = { maxHr: mhr, estimated: params.get('mhre') === '1', source: params.get('mhre') === '1' ? 'age' : '', scheme: params.get('zs') || null };
+      // optional (2026-12-03): &pool=25|50 — the athlete's usual pool (Athlete Setup)
+      const pool = Number(params.get('pool'));
+      if (pool === 25 || pool === 50) incoming.poolLength = pool;
       const anyTaps = state.sets.some(s => s.events.length);
       if (anyTaps && state.session.szAthleteId && state.session.szAthleteId !== incoming.szAthleteId){
         state = { session: { ...incoming, date: todayISO(), location: state.session.location || '' },
-                  sets: [ makeSet('Set 1', { stroke:'FREE', distance:100, poolLength:25 }) ], activeSetIndex: 0 };
+                  sets: [ makeSet('Set 1', { stroke:'FREE', distance:100, poolLength: incoming.poolLength || 25 }) ], activeSetIndex: 0 };
       } else {
+        if (anyTaps) delete incoming.poolLength;   // mid-session: keep the pool already being timed
         state.session = { ...state.session, ...incoming, date: state.session.date || todayISO() };
       }
+      if (incoming.poolLength) state.sets.forEach(x => {
+        if (x.event && !x.events.length) x.event = { ...x.event, poolLength: incoming.poolLength };
+      });
       saveState();
       // clean the query out of the URL so a refresh doesn't re-apply it
       try { history.replaceState({}, '', location.pathname); } catch(e){}
@@ -2856,8 +2883,10 @@ const SwimCore = (function(){
 
   /* ---- new session / export ---- */
   function resetSession(){
+    const pool = sessionPool();   // a new session keeps the pool (2026-12-03 — it used to drop back to 25 m)
     state.test = null;
-    state.sets = [ makeSet('Set 1', { stroke:'FREE', distance:100, poolLength:25 }) ]; // 100 Front Crawl (Free)
+    state.session.poolLength = pool;
+    state.sets = [ makeSet('Set 1', { stroke:'FREE', distance:100, poolLength: pool }) ]; // 100 Front Crawl (Free)
     state.activeSetIndex = 0;
   }
   addTapListener($('newSessionBtn'), () => {
@@ -3654,7 +3683,60 @@ const SwimCore = (function(){
   addTapListener($('measuresSkip'), () => { measuresRepNo = null; hideOverlay($('measuresOverlay')); });
   $('measuresFields').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveReadings(); });
 
-  [eventOverlay, settingsOverlay, resultsOverlay, $('measuresOverlay'), $('hrOverlay')].forEach(ov => {
+  /* ---- Get a set (2026-12-03): the SwimZone standard test library, for anyone —
+     no SwimZone account needed. Fetched when online, kept on this device so it
+     works at the pool with no signal. A picked set runs in test mode exactly as if
+     it had come from SwimZone's Test Sets page (same swimzone.testrun/1). ---- */
+  const LIB_KEY = 'poolside-library';
+  const getSetOverlay = $('getSetOverlay');
+  let libList = null;
+  function readLib(){ try { return JSON.parse(localStorage.getItem(LIB_KEY)) || null; } catch(e){ return null; } }
+  function paintLib(status){
+    $('getSetStatus').textContent = status || '';
+    $('getSetStatus').hidden = !status;
+    $('getSetList').innerHTML = (libList || []).map((p, i) =>
+      '<button type="button" data-i="' + i + '"><b>' + escapeHtml(p.name) + '</b>' +
+      (p.description ? '<span>' + escapeHtml(p.description) + '</span>' : '') + '</button>').join('');
+  }
+  addTapListener($('getSetBtn'), async () => {
+    libList = readLib();
+    paintLib(libList ? 'Checking for new sets…' : 'Loading the SwimZone test library…');
+    openOverlay(getSetOverlay);
+    const L = window.PoolsideLibrary;
+    if (!L || !L.available){ paintLib(libList ? '' : 'The test library isn\'t available here.'); return; }
+    try {
+      const fresh = await L.fetchLibrary();
+      libList = fresh;
+      try { localStorage.setItem(LIB_KEY, JSON.stringify(fresh)); } catch(e){}
+      paintLib(fresh.length ? '' : 'No sets in the library yet.');
+    } catch(e){
+      paintLib(libList ? 'Offline — showing the sets saved on this device.'
+                       : 'Couldn\'t reach SwimZone. Connect to the internet once to get the sets; after that they work offline.');
+    }
+  });
+  addTapListener($('getSetClose'), () => hideOverlay(getSetOverlay));
+  addTapDelegate($('getSetList'), 'button', (b) => {
+    const p = libList && libList[Number(b.dataset.i)];
+    if (!p || !window.PoolsideLibrary) return;
+    try {
+      const pool = sessionPool();
+      const prev = state.session;
+      const run = window.PoolsideLibrary.runFor(p, { location: prev.location || '' });
+      run.set = { ...(run.set || {}), poolType: pool === 50 ? '50LC' : '25SC' };   // time it in this session's pool
+      run.athlete = (prev.athlete || prev.szAthleteId) ? { id: prev.szAthleteId || '', name: prev.athlete || '' } : null;
+      if (prev.hrProfile && prev.hrProfile.maxHr){
+        run.hr = { maxHr: prev.hrProfile.maxHr, source: prev.hrProfile.source || '', estimated: !!prev.hrProfile.estimated };
+        if (prev.hrProfile.scheme) run.zoneScheme = prev.hrProfile.scheme;
+      }
+      hideOverlay(getSetOverlay);
+      applyRun(run);
+      state.session.poolLength = pool;
+      state.session.seNumber = prev.seNumber || '';
+      saveState(); render();
+    } catch(e){ showToast('That set could not be loaded'); }
+  });
+
+  [eventOverlay, settingsOverlay, resultsOverlay, getSetOverlay, $('measuresOverlay'), $('hrOverlay')].forEach(ov => {
     ov.addEventListener('click', (e) => { if (e.target === ov) hideOverlay(ov); });
   });
 
@@ -3665,6 +3747,30 @@ const SwimCore = (function(){
     decodeRun(RUN_HASH).then(applyRun).catch(() => showToast('That test link could not be read — open it again from SwimZone'));
   }
 })();
+</script>
+
+<!-- Get a set: the public SwimZone test library. protocolFormat.js is copied from
+     src/session/ and sz-config.js (Supabase URL + public anon key) is written by
+     scripts/copy-setformat.mjs. Without them the menu item just says it's unavailable. -->
+<script type="module">
+  import { prescribeGroup, buildHandoff } from './protocolFormat.js';
+  let cfg = null;
+  try { cfg = (await import('./sz-config.js')).SZ_SUPABASE; } catch(e){ cfg = null; }
+  async function fetchLibrary(){
+    const r = await fetch(cfg.url + '/rest/v1/rpc/public_test_library', {
+      method: 'POST', body: '{}',
+      headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey, 'Content-Type': 'application/json' },
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const rows = await r.json();
+    return (Array.isArray(rows) ? rows : []).map(row => ({
+      id: row.id, key: row.key, version: row.version, name: row.name, description: row.description || '',
+      set: row.set_json, measures: row.measures || ['time'], params: row.params || {}, analyser: row.analyser || 'series',
+    }));
+  }
+  // Default params, no athlete targets — the same prescription the Test Sets page makes.
+  function runFor(protocol, opts){ return buildHandoff(prescribeGroup(protocol, {}), null, opts || {}); }
+  window.PoolsideLibrary = { available: !!(cfg && cfg.url && cfg.anonKey), fetchLibrary, runFor };
 </script>
 
 <!-- Live heart rate. The two modules are copied from src/hr/ by
